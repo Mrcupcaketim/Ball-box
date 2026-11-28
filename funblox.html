@@ -620,6 +620,7 @@ function startGame(name,arg){
   G.load(name,arg);running=true;last=performance.now();loop();
 }
 function stopGame(){
+  try{if(G&&G.netLeave)G.netLeave()}catch(e){}
   $('gset').style.display='none';AU.music('menu');running=false;cancelAnimationFrame(raf);$('nameBox').style.display='none';
   $('hud').classList.remove('on');document.body.classList.remove('playing','edit','atk');
   if(ctx.from=='create'){renderCreate();$('create').style.display='block'}else{renderBrowser();$('browser').style.display='block'}
@@ -2679,6 +2680,28 @@ if(Q.eq.gn=='sgun'){o.push({id:'cshot',n:'Clone Shot',i:'🔫',cd:15,lv:0,run:()
   $('dn').addEventListener('pointerdown',()=>S.dn=true);
   ['pointerup','pointercancel','pointerleave'].forEach(t=>{$('jump').addEventListener(t,()=>S.up=false);$('dn').addEventListener(t,()=>S.dn=false)});
   $('cheat').addEventListener('click',()=>{if(CHEAT)CHEAT()});$('cheat2').addEventListener('click',()=>{if(CHEAT2)CHEAT2()});$('exitv').addEventListener('click',()=>{if(T&&T.exit)T.exit()});
+  // ===== multiplayer: see other players in the same game =====
+  const NET={room:null,others:{},unsub:[],me:null,sendT:0,beatT:0,last:''};
+  function netDrop(k){const o=NET.others[k];if(!o)return;if(o.g.parent)o.g.parent.remove(o.g);if(o.l.sp.parent)o.l.sp.parent.remove(o.l.sp);delete NET.others[k]}
+  function netLeave(){NET.unsub.forEach(u=>{try{u()}catch(e){}});NET.unsub=[];Object.keys(NET.others).forEach(netDrop);
+    if(ACC.fb&&NET.me)ACC.fb.D.remove(NET.me).catch(()=>{});NET.me=null;NET.room=null}
+  function netEnter(n){netLeave();if(!ACC.uid||!ACC.fb||n=='edit'||n=='custom')return;const{D,db}=ACC.fb;NET.room=n;
+    NET.me=D.ref(db,'fbx/'+n+'/'+ACC.uid);D.onDisconnect(NET.me).remove().catch(()=>{});
+    D.set(NET.me,{n:String(ACC.name||'Player').slice(0,20),eq:JSON.stringify(ST.eq).slice(0,4000),x:+pos.x.toFixed(2),y:+pos.y.toFixed(2),z:+pos.z.toFixed(2),r:+ball.rotation.y.toFixed(2),t:Date.now()}).catch(()=>{});
+    const room=D.ref(db,'fbx/'+n);
+    const put=s=>{if(s.key===ACC.uid||NET.room!==n)return;const d=s.val();if(!d||typeof d!='object')return;let o=NET.others[s.key];
+      if(!o){let cfg=DEF;try{const e=JSON.parse(String(d.eq||'{}'));if(e&&e.skin&&typeof e.skin=='object')cfg=e}catch(e){}
+        let R;try{R=makeChar(cfg)}catch(e){R=makeChar(DEF)}const l=mkLabel();l.set(String(d.n||'Player').slice(0,20));l.sp.scale.set(5,1.25,1);W.add(R.g);W.add(l.sp);
+        o=NET.others[s.key]={R,g:R.g,l,x:0,y:0,z:0,r:0,rx:+d.x||0,ry:+d.y||0,rz:+d.z||0,ph:0}}
+      o.x=+d.x||0;o.y=+d.y||0;o.z=+d.z||0;o.r=+d.r||0;o.seen=performance.now();if(!o.g.parent){W.add(o.g);W.add(o.l.sp)}};
+    NET.unsub.push(D.onChildAdded(room,put),D.onChildChanged(room,put),D.onChildRemoved(room,s=>netDrop(s.key)))}
+  function netTick(dt){if(!NET.room||!ACC.fb||!NET.me)return;NET.sendT+=dt;NET.beatT+=dt;
+    if(NET.sendT>.1){NET.sendT=0;const k=[pos.x.toFixed(2),pos.y.toFixed(2),pos.z.toFixed(2),ball.rotation.y.toFixed(2)].join();
+      if(k!==NET.last||NET.beatT>2){NET.last=k;NET.beatT=0;ACC.fb.D.update(NET.me,{x:+pos.x.toFixed(2),y:+pos.y.toFixed(2),z:+pos.z.toFixed(2),r:+ball.rotation.y.toFixed(2),t:Date.now()}).catch(()=>{})}}
+    const f=1-Math.exp(-dt*10),now=performance.now();
+    for(const k in NET.others){const o=NET.others[k];if(now-o.seen>12000){netDrop(k);continue}
+      const dx=o.x-o.rx,dz=o.z-o.rz,mv=Math.hypot(dx,dz)>.05;o.rx+=dx*f;o.ry+=(o.y-o.ry)*f;o.rz+=dz*f;o.g.position.set(o.rx,o.ry,o.rz);o.g.rotation.y=o.r;o.l.sp.position.set(o.rx,o.ry+5,o.rz);
+      o.ph+=dt*(mv?10:0);const sw=mv?Math.sin(o.ph)*.6:0;if(o.R.legL&&o.R.legR){o.R.legL.rotation.x=sw;o.R.legR.rotation.x=-sw}if(o.R.armL&&o.R.armR){o.R.armL.rotation.x=-sw;o.R.armR.rotation.x=sw}}}
   const api={
     load(n,arg){
       while(W.children.length)W.remove(W.children[0]);P=[];B=[];goal=null;T=null;C=[];DR=[];CUB=[];CM=0;BO=null;TL=[];LV=null;MS=null;PL=null;EN=[];TG=[];VEH=null;SY=0;GEN++;TRC=[];openGarage=null;MINI=null;CHEAT=null;CHEAT2=null;CAMF=null;RGHOOK=null;TAPH=null;GHP=null;S.pose=null;scnReset();CUT=null;PRT=[];RACE=null;PIR=null;CLAIM=null;CLAIMM=null;PRJ.length=0;ANIM.length=0;AB=[];ABCD={};AIM=null;ABHOOK=null;ENERGY=null;FORM='h';ext=[];itemX=[];$('ebar').style.display='none';$('pov').style.display='none';$('abar').innerHTML='';$('pslots').innerHTML='';document.body.classList.remove('ab','ps','fl');cam.far=400;cam.updateProjectionMatrix();S.inv=0;S.mlock=0;S.oc=false;$('cdown').style.display='none';$('garBtn').textContent='🚗 Cars';S.hq=null;S.firing=false;document.body.classList.remove('xh','hot','inv','vf');S.xh=false;S.hot=false;S.hold=false;itemMesh=null;setSky('day');mode=n;projIdx=arg;
@@ -2692,7 +2715,8 @@ if(Q.eq.gn=='sgun'){o.push({id:'cshot',n:'Clone Shot',i:'🔫',cd:15,lv:0,run:()
       else if(BLD[n])BLD[n]();
       else{base(0,0,30,30);if(n=='obby')buildObby()}
       $('cheat').style.display=CHEAT?'block':'none';$('cheat2').style.display=CHEAT2?'block':'none';
-      api.reset()},
+      api.reset();netEnter(n)},
+    netLeave(){netLeave()},
     tool(t){S.tool=t;if(ED)editUi()},
     act(){if(S.dance>0||S.hold||S.punch>0)return;if(PL&&PL.noAtk&&S.item=='ps')return;if(!S.item){if(PL&&PL.giant&&PL.m1)PL.m1();return}const it=GEAR[S.item],gun=!!it.gun;if(it.passive)return;
       S.pm=it.cd||(gun?.25/(PL&&PL.fr||1):.5);S.punch=S.pm;if(!(gun&&(it.kind=='flame'||it.fast)))AU.play(gun?'warn':'punch');let dmg=(PL&&PL.dmg?PL.dmg:10)*(it.dmg||1)*(PL&&PL.buff||1);if(gun&&S.oc){dmg*=4;S.oc=false}
@@ -2758,7 +2782,7 @@ if(Q.eq.gn=='sgun'){o.push({id:'cshot',n:'Clone Shot',i:'🔫',cd:15,lv:0,run:()
       if(pos.y<-25&&!(pos.y>-215&&pos.y<-150)){if(mode=='tiles'||mode=='lava'){api.load(mode);return}AU.play('fall');pos.set(SP[0],8,SP[1]);S.vx=S.vz=S.vy=0}
       if(goal&&!dn&&pos.x>=goal[0]&&pos.x<=goal[1]&&pos.z>=goal[2]&&pos.z<=goal[3]&&Math.abs(pos.y-goal[4])<.05){S.dance=2.4;AU.play('win');if(mode=='obby'){gem(15);toast('Finished! (+15 💎)')}}
       if(dn&&S.dance<=0){pos.set(SP[0],0,SP[1]);S.vx=S.vz=S.vy=0;S.yaw=0;if(RL.includes(mode)){api.load(mode);return}}
-      if(T)tycoonStep(dt,pos);if(mode=='custom'||mode=='edit'||mode=='tiles'||mode=='boat')customStep(dt);if(BO)bossStep(dt);if(TL.length)tileStep(dt);if(LV)lavaStep(dt);if(MS)MS(dt);
+      netTick(dt);if(T)tycoonStep(dt,pos);if(mode=='custom'||mode=='edit'||mode=='tiles'||mode=='boat')customStep(dt);if(BO)bossStep(dt);if(TL.length)tileStep(dt);if(LV)lavaStep(dt);if(MS)MS(dt);
       // animation: dance / jump / fall / walk / idle
       const sp=Math.hypot(S.vx,S.vz),air=S.vy!==0;
       if(mode!='edit'){if(S.air&&!air)AU.play('land');if(!air&&sp>.5&&!dn&&!VEH){S.sd+=dt*sp;if(S.sd>5){S.sd=0;AU.play('step')}}}S.air=air;
