@@ -256,7 +256,7 @@ body.edit.edpad #epad{display:grid}body.edit.edpal #epal{display:grid}
 <div id="auth"><div class="abox"><h1>Funblox</h1>
 <div class="atabs"><button id="auIn" class="on">Log In</button><button id="auUp">Sign Up</button></div>
 <input id="auName" maxlength="20" autocomplete="username" placeholder="Username"><input id="auPass" type="password" maxlength="64" autocomplete="current-password" placeholder="Password">
-<div id="auRules">• Username: at least 3 characters, at least 1 letter<br>• Letters, numbers, punctuation and _ only<br>• Only 1 underscore and 1 punctuation mark<br>• Password: at least 3 characters</div>
+<div id="auRules"></div>
 <div id="auMsg"></div><button id="auGo">Log In</button><button id="auGuest">Play as guest (not saved online)</button></div></div>
 <div id="home"><div class="gem" id="gemHome"></div><div class="chip" id="acctName" style="left:auto;right:auto;top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 3vmin);left:50%;transform:translateX(-50%);cursor:default">👤</div><button class="chip" id="gear">⚙️</button>
 <div class="blob" style="width:22vmin;height:22vmin;background:#ffe14d;left:6%;top:10%"></div>
@@ -360,28 +360,34 @@ function cloudSave(now){if(!ACC.ready||!ACC.uid||!ACC.fb)return;clearTimeout(ACC
 document.addEventListener('visibilitychange',()=>{if(document.hidden)cloudSave(true)});
 async function enterAccount(uid,name,fresh){const{D,db}=ACC.fb;
   if(fresh){useData(null);ST.owner=uid;
-    await D.set(D.ref(db,'users/'+uid),{name,created:Date.now()});await D.set(D.ref(db,'saves/'+uid),JSON.stringify(ST))}
-  else{const r=await D.get(D.ref(db,'saves/'+uid));const v=r.val();if(typeof v=='string'){try{useData(JSON.parse(v))}catch(e){}}else if(ST.owner!==uid)useData(null);ST.owner=uid;
-    if(!name){const u=await D.get(D.ref(db,'users/'+uid));name=(u.val()&&u.val().name)||'Player'}}
+    try{await D.set(D.ref(db,'users/'+uid),{name,created:Date.now()});await D.set(D.ref(db,'saves/'+uid),JSON.stringify(ST))}catch(e){console.warn('save',e)}}
+  else{try{const r=await D.get(D.ref(db,'saves/'+uid));const v=r.val();if(typeof v=='string'){try{useData(JSON.parse(v))}catch(e){}}else if(ST.owner!==uid)useData(null)}catch(e){if(ST.owner!==uid)useData(null)}ST.owner=uid;
+    if(!name){try{const u=await D.get(D.ref(db,'users/'+uid));name=(u.val()&&u.val().name)||''}catch(e){}if(!name)name=ACC.lastName||'Player'}}
   ACC.uid=uid;ACC.name=name;ACC.ready=true;save();$('acctName').textContent='👤 '+name;$('auth').style.display='none';try{gemUi()}catch(e){}}
 function authMsg(t,ok){const m=$('auMsg');m.textContent=t;m.style.color=ok?'#2f9b4a':'#e0453a'}
 let auMode='in';
-function authUi(){$('auIn').classList.toggle('on',auMode=='in');$('auUp').classList.toggle('on',auMode=='up');$('auGo').textContent=auMode=='in'?'Log In':'Create Account';$('auRules').style.display=auMode=='up'?'block':'none';authMsg('')}
+function authUi(){$('auIn').classList.toggle('on',auMode=='in');$('auUp').classList.toggle('on',auMode=='up');$('auGo').textContent=auMode=='in'?'Log In':'Create Account';authMsg('')}
 $('auIn').onclick=()=>{auMode='in';authUi()};$('auUp').onclick=()=>{auMode='up';authUi()};
 $('auGo').onclick=async()=>{const n=$('auName').value.trim(),p=$('auPass').value;
   if(auMode=='up'){const e=nameRule(n);if(e)return authMsg(e);if(p.length<3)return authMsg('Password needs at least 3 characters')}
   else if(n.length<3||p.length<3)return authMsg('Wrong username or password');
-  $('auGo').disabled=true;authMsg('Please wait…',1);
+  $('auGo').disabled=true;ACC.busy=true;authMsg('Please wait…',1);
   try{const fb=await fbLoad(),{Au,auth}=fb;
-    if(auMode=='up'){const c=await Au.createUserWithEmailAndPassword(auth,emailOf(n),pwOf(p));await enterAccount(c.user.uid,n,true);toast('Welcome, '+n+'! 🎉')}
+    if(auMode=='up'){const c=await Au.createUserWithEmailAndPassword(auth,emailOf(n),pwOf(p));ACC.lastName=n;await enterAccount(c.user.uid,n,true);toast('Welcome, '+n+'! 🎉')}
     else{const c=await Au.signInWithEmailAndPassword(auth,emailOf(n),pwOf(p));await enterAccount(c.user.uid,null,false);toast('Welcome back, '+ACC.name+'!')}}
-  catch(e){const c=(e&&e.code)||'';authMsg(c=='auth/email-already-in-use'?'Username taken':c.includes('operation-not-allowed')?'Accounts are not turned on yet in Firebase':c.includes('too-many-requests')?'Too many tries – wait a minute':c.includes('network')||!c?'Can’t connect – check your internet':'Wrong username or password')}
-  $('auGo').disabled=false};
+  catch(e){const c=String((e&&e.code)||'');console.warn(e);
+    if(c=='auth/email-already-in-use')authMsg('Username taken');
+    else if(c.includes('operation-not-allowed')||c.includes('configuration-not-found'))authMsg('Turn on Email/Password in Firebase first');
+    else if(c.includes('too-many-requests'))authMsg('Too many tries – wait a minute');
+    else if(c.includes('network'))authMsg('Can’t connect – check your internet');
+    else if(auMode=='in'&&(c.includes('invalid-credential')||c.includes('wrong-password')||c.includes('user-not-found')||c.includes('invalid-email')||c.includes('invalid-login')))authMsg('Wrong username or password');
+    else authMsg((auMode=='up'?'Couldn’t sign up':'Couldn’t log in')+' ('+(c.replace('auth/','')||'error')+')')}
+  $('auGo').disabled=false;ACC.busy=false};
 $('auPass').addEventListener('keydown',e=>{if(e.key=='Enter')$('auGo').click()});
 $('auGuest').onclick=()=>{ACC.uid=null;ACC.ready=false;useData(null);ST.guest=1;save();try{gemUi()}catch(e){}$('auth').style.display='none';$('acctName').textContent='👤 Guest';toast('Playing as a guest – progress is not saved to an account')};
 $('logout').onclick=async()=>{cloudSave(true);try{const{Au,auth}=await fbLoad();await Au.signOut(auth)}catch(e){}ACC.uid=null;ACC.ready=false;$('settings').style.display='none';$('auName').value='';$('auPass').value='';auMode='in';authUi();$('auth').style.display='flex'};
 authUi();
-fbLoad().then(fb=>{fb.Au.onAuthStateChanged(fb.auth,u=>{if(u&&!ACC.ready&&$('auth').style.display!=='none'){authMsg('Logging you in…',1);enterAccount(u.uid,null,false).catch(()=>authMsg('Can’t load your account – try again'))}})}).catch(()=>authMsg('Can’t connect – check your internet (or play as guest)'));
+fbLoad().then(fb=>{fb.Au.onAuthStateChanged(fb.auth,u=>{if(u&&!ACC.ready&&!ACC.busy&&$('auth').style.display!=='none'){authMsg('Logging you in…',1);enterAccount(u.uid,null,false).catch(()=>authMsg('Can’t load your account – try again'))}})}).catch(()=>authMsg('Can’t connect – check your internet (or play as guest)'));
 function gemUi(){document.querySelectorAll('.gem').forEach(e=>e.textContent='💎 '+ST.gems.toLocaleString())}
 function toast(m){const t=$('msg');t.textContent=m;t.style.opacity=1;clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.opacity=0,1800)}
 gemUi();
