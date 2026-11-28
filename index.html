@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Ball Box</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#111;touch-action:none;user-select:none;-webkit-user-select:none;font-family:sans-serif}
+  canvas{display:block;width:100vw;height:100vh}
+  .screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#111;color:#fff;gap:24px}
+  h1{margin:0;font-size:48px;letter-spacing:2px}
+  h2{margin:0;font-size:22px;opacity:.8}
+  .btn{font-size:28px;font-weight:bold;padding:16px 50px;border:none;border-radius:20px;color:#fff;min-width:240px}
+  .btn:active{transform:translateY(4px)}
+  #play{background:#3b9cff;box-shadow:0 6px 0 #1f6fc4}
+  #custom,#back{background:#9b59ff;box-shadow:0 6px 0 #6a35c2}
+  .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;max-width:90vw}
+  .sw{width:48px;height:48px;border-radius:50%;border:4px solid transparent}
+  .sw.on{border-color:#fff}
+  #preview{width:140px;height:140px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="menu" class="screen">
+  <h1>BALL BOX</h1>
+  <button id="play" class="btn">PLAY</button>
+  <button id="custom" class="btn">CUSTOM</button>
+</div>
+
+<div id="customize" class="screen" style="display:none">
+  <canvas id="preview"></canvas>
+  <h2>Ball Color</h2>
+  <div class="row" id="ballRow"></div>
+  <h2>Highlight Color</h2>
+  <div class="row" id="glowRow"></div>
+  <button id="back" class="btn">DONE</button>
+</div>
+
+<script>
+const COLORS=['#3b9cff','#ff4b4b','#2ee86f','#ffd23b','#ff8a1f','#b45cff','#ff5cc8','#20e3e3','#ffffff','#333333'];
+let save={ball:'#3b9cff',glow:'#ffd23b'};
+try{ const s=JSON.parse(localStorage.getItem('ballbox')); if(s) save=s; }catch(e){}
+function store(){ try{ localStorage.setItem('ballbox',JSON.stringify(save)); }catch(e){} }
+
+const $=id=>document.getElementById(id);
+const c=$('c'), ctx=c.getContext('2d');
+let W,H,DPR,box,playing=false;
+
+function resize(){
+  DPR=Math.min(devicePixelRatio||1,3);
+  W=innerWidth; H=innerHeight;
+  c.width=W*DPR; c.height=H*DPR;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  const s=Math.min(W,H)*0.6;
+  const old=box;
+  box={x:(W-s)/2, y:(H-s)/2 - H*0.06, w:s, h:s};
+  if(old){ ball.x=box.x+(ball.x-old.x)/old.w*s; ball.y=box.y+(ball.y-old.y)/old.h*s; }
+  home();
+}
+
+const ball={x:0,y:0,vx:0,vy:0};
+const stick={id:null,bx:0,by:0,dx:0,dy:0,sx:0,sy:0};
+const R=()=>box.w*0.055;
+const stickR=()=>Math.min(W,H)*0.12;
+function home(){ stick.bx=W/2; stick.by=Math.min(H*0.87, box.y+box.h+stickR()*1.3); }
+addEventListener('resize',resize); resize();
+
+// ---- multiplayer ----
+const others={};   // id -> {x,y,tx,ty,ball,seen}
+let netStatus='Connecting...';
+let sendTimer=0, lastSent='';
+function sendMe(force){
+  if(!window.net) return;
+  const nx=+((ball.x-box.x)/box.w).toFixed(4), ny=+((ball.y-box.y)/box.h).toFixed(4);
+  const key=nx+','+ny+','+save.ball;
+  if(!force && key===lastSent) return;
+  lastSent=key;
+  window.net.send({x:nx,y:ny,ball:save.ball});
+}
+window.onRemote=(id,d)=>{
+  if(!d){ delete others[id]; return; }
+  const o=others[id];
+  if(o){ o.tx=d.x; o.ty=d.y; o.ball=d.ball; o.seen=performance.now(); }
+  else others[id]={x:d.x,y:d.y,tx:d.x,ty:d.y,ball:d.ball,seen:performance.now()};
+};
+window.onNetStatus=t=>netStatus=t;
+
+// ---- menus ----
+$('play').onclick=()=>{
+  $('menu').style.display='none';
+  ball.x=box.x+box.w/2; ball.y=box.y+box.h/2; ball.vx=ball.vy=0;
+  playing=true; last=performance.now(); if(window.net) window.net.join(); sendMe(true);
+};
+$('custom').onclick=()=>{ $('menu').style.display='none'; $('customize').style.display='flex'; buildRows(); };
+$('back').onclick=()=>{ $('customize').style.display='none'; $('menu').style.display='flex'; };
+
+function buildRows(){
+  [['ballRow','ball'],['glowRow','glow']].forEach(([row,key])=>{
+    const el=$(row); el.innerHTML='';
+    COLORS.forEach(col=>{
+      const d=document.createElement('div');
+      d.className='sw'+(save[key]===col?' on':'');
+      d.style.background=col;
+      d.onclick=()=>{ save[key]=col; store(); buildRows(); };
+      el.appendChild(d);
+    });
+  });
+}
+
+// ---- input ----
+c.addEventListener('touchstart',e=>{
+  e.preventDefault();
+  const t=e.changedTouches[0];
+  if(stick.id===null){ stick.id=t.identifier; stick.bx=t.clientX; stick.by=t.clientY; stick.dx=stick.dy=0; }
+},{passive:false});
+c.addEventListener('touchmove',e=>{
+  e.preventDefault();
+  for(const t of e.changedTouches) if(t.identifier===stick.id){
+    let dx=t.clientX-stick.bx, dy=t.clientY-stick.by;
+    const d=Math.hypot(dx,dy), r=stickR();
+    if(d>r){dx=dx/d*r; dy=dy/d*r;}
+    stick.dx=dx/r; stick.dy=dy/r;
+  }
+},{passive:false});
+function end(e){
+  for(const t of e.changedTouches) if(t.identifier===stick.id){ stick.id=null; stick.dx=stick.dy=0; home(); }
+}
+c.addEventListener('touchend',end); c.addEventListener('touchcancel',end);
+const keys={};
+addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+
+// ---- physics (frame-rate independent = smooth on every device) ----
+function update(dt){
+  const r=R();
+  let ax=stick.dx, ay=stick.dy;
+  if(keys.a||keys.arrowleft)ax=-1; if(keys.d||keys.arrowright)ax=1;
+  if(keys.w||keys.arrowup)ay=-1; if(keys.s||keys.arrowdown)ay=1;
+  const m=Math.hypot(ax,ay); if(m>1){ax/=m; ay/=m;}
+  const maxSpeed=box.w*0.9;              // pixels per second
+  const ease=1-Math.exp(-dt*7);          // smooth speed-up / slow-down
+  ball.vx+=(ax*maxSpeed-ball.vx)*ease;
+  ball.vy+=(ay*maxSpeed-ball.vy)*ease;
+  ball.x+=ball.vx*dt; ball.y+=ball.vy*dt;
+  if(ball.x-r<box.x){ball.x=box.x+r; ball.vx=-ball.vx*0.6;}
+  if(ball.x+r>box.x+box.w){ball.x=box.x+box.w-r; ball.vx=-ball.vx*0.6;}
+  if(ball.y-r<box.y){ball.y=box.y+r; ball.vy=-ball.vy*0.6;}
+  if(ball.y+r>box.y+box.h){ball.y=box.y+box.h-r; ball.vy=-ball.vy*0.6;}
+  // bump off other players
+  for(const id in others){
+    const o=others[id];
+    const ox=box.x+o.x*box.w, oy=box.y+o.y*box.h;
+    const dx=ball.x-ox, dy=ball.y-oy, d=Math.hypot(dx,dy);
+    if(d<r*2 && d>0){
+      const nx=dx/d, ny=dy/d;
+      ball.x=ox+nx*r*2; ball.y=oy+ny*r*2;
+      const v=ball.vx*nx+ball.vy*ny;
+      if(v<0){ ball.vx-=1.6*v*nx; ball.vy-=1.6*v*ny; }
+    }
+  }
+  // smooth other players toward their latest spot
+  const f=1-Math.exp(-dt*12), now=performance.now();
+  for(const id in others){
+    const o=others[id];
+    o.x+=(o.tx-o.x)*f; o.y+=(o.ty-o.y)*f;
+    if(now-o.seen>10000) delete others[id];
+  }
+  sendTimer+=dt;
+  if(sendTimer>0.066){ sendTimer=0; sendMe(false); }
+  // knob glides instead of snapping
+  const k=1-Math.exp(-dt*25);
+  stick.sx+=(stick.dx-stick.sx)*k; stick.sy+=(stick.dy-stick.sy)*k;
+}
+
+let pulse=0;
+function drawBall(g,x,y,r,col,glow,t){
+  g.save();
+  g.shadowColor=glow; g.shadowBlur=r*1.2;
+  g.strokeStyle=glow; g.lineWidth=r*0.22;
+  g.beginPath(); g.arc(x,y,r*(1.28+Math.sin(t*4)*0.05),0,Math.PI*2); g.stroke();
+  g.restore();
+  const grd=g.createRadialGradient(x-r*0.35,y-r*0.35,r*0.1,x,y,r);
+  grd.addColorStop(0,'rgba(255,255,255,0.55)'); grd.addColorStop(0.35,col); grd.addColorStop(1,col);
+  g.fillStyle=grd; g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();
+}
+
+function draw(){
+  ctx.fillStyle='#111'; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#1e2a38'; ctx.fillRect(box.x,box.y,box.w,box.h);
+  ctx.strokeStyle='#fff'; ctx.lineWidth=4; ctx.strokeRect(box.x,box.y,box.w,box.h);
+  const rr=R();
+  for(const id in others){
+    const o=others[id], ox=box.x+o.x*box.w, oy=box.y+o.y*box.h;
+    const g=ctx.createRadialGradient(ox-rr*0.35,oy-rr*0.35,rr*0.1,ox,oy,rr);
+    g.addColorStop(0,'rgba(255,255,255,0.55)'); g.addColorStop(0.35,o.ball); g.addColorStop(1,o.ball);
+    ctx.fillStyle=g; ctx.beginPath(); ctx.arc(ox,oy,rr,0,Math.PI*2); ctx.fill();
+  }
+  drawBall(ctx,ball.x,ball.y,R(),save.ball,save.glow,pulse);
+  ctx.fillStyle='#fff'; ctx.font='bold 16px sans-serif'; ctx.textAlign='left';
+  ctx.fillText(netStatus.startsWith('Online')?'Online: '+(Object.keys(others).length+1)+' players':netStatus, 14, 28);
+  ctx.fillStyle=save.glow; ctx.font='bold 14px sans-serif'; ctx.textAlign='center';
+  ctx.fillText('YOU',ball.x,ball.y-R()*1.7);
+  const sr=stickR();
+  ctx.globalAlpha=stick.id===null?0.3:0.5;
+  ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(stick.bx,stick.by,sr,0,Math.PI*2); ctx.fill();
+  ctx.globalAlpha=0.95; ctx.fillStyle=save.ball;
+  ctx.beginPath(); ctx.arc(stick.bx+stick.sx*sr,stick.by+stick.sy*sr,sr*0.45,0,Math.PI*2); ctx.fill();
+  ctx.globalAlpha=1;
+}
+
+// preview in customize screen
+const pv=$('preview'), pctx=pv.getContext('2d');
+pv.width=280; pv.height=280; pctx.scale(2,2);
+
+let last=performance.now();
+function loop(now){
+  const dt=Math.min((now-last)/1000,0.05); last=now; pulse+=dt;
+  if(playing){ update(dt); draw(); }
+  if($('customize').style.display!=='none'){
+    pctx.clearRect(0,0,140,140); drawBall(pctx,70,70,36,save.ball,save.glow,pulse);
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getDatabase, ref, set, onDisconnect, onChildAdded, onChildChanged, onChildRemoved, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAmTDQlCOgEKT2LJOX1-wzZU7zvE9UfmPI",
+  authDomain: "test1-4365b.firebaseapp.com",
+  databaseURL: "https://test1-4365b-default-rtdb.firebaseio.com",
+  projectId: "test1-4365b",
+  storageBucket: "test1-4365b.firebasestorage.app",
+  messagingSenderId: "720253343205",
+  appId: "1:720253343205:web:687b5ce4bce0e359794b0c"
+};
+
+try{
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+  const myId = Math.random().toString(36).slice(2,10);
+  const me = ref(db, 'players/'+myId);
+  const all = ref(db, 'players');
+  let last = null, joined = false;
+
+  onValue(ref(db, '.info/connected'), s => window.onNetStatus(s.val() ? 'Online' : 'Connecting...'));
+
+  window.net = {
+    join(){
+      if(joined) return; joined = true;
+      onDisconnect(me).remove();
+      const handle = s => { if(s.key!==myId) window.onRemote(s.key, s.val()); };
+      onChildAdded(all, handle, err => window.onNetStatus('Server error: '+err.code));
+      onChildChanged(all, handle);
+      onChildRemoved(all, s => window.onRemote(s.key, null));
+      setInterval(()=>{ if(last) set(me, {...last, t:Date.now()}); }, 2000); // heartbeat
+    },
+    send(d){
+      last = d;
+      if(!joined) window.net.join();
+      set(me, {...d, t:Date.now()}).catch(e => window.onNetStatus('Server error: '+e.code));
+    }
+  };
+}catch(e){ window.onNetStatus && window.onNetStatus('Offline'); }
+</script>
+</body>
+</html>
