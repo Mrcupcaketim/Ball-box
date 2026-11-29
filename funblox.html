@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Funblox</title>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -483,6 +483,7 @@ body.edit #gcB,body.edit #gcP,body.edit #gcPrev{display:none!important}
 .snote{color:#9fcfae;text-align:center;font-size:min(3.4vmin,14px);margin:min(2vmin,9px) 0}
 #shop .sws{display:flex;flex-wrap:wrap;gap:min(1.4vmin,6px)}
 #shop .sw.on{box-shadow:0 0 0 3px var(--g)!important}
+html,body{touch-action:manipulation;-webkit-text-size-adjust:100%;overscroll-behavior:none}
 </style></head><body>
 <div id="auth"><div class="abox"><h1>Funblox</h1>
 <div class="atabs"><button id="auIn" class="on">Log In</button><button id="auUp">Sign Up</button></div>
@@ -3267,4 +3268,11 @@ if(Q.eq.gn=='sgun'){o.push({id:'cshot',n:'Clone Shot',i:'🔫',cd:15,lv:0,run:()
 }
 </script></body></html>
 
+<script>(()=>{let lt=0;
+document.addEventListener('touchend',e=>{const n=Date.now(),t=e.target;if(n-lt<350&&!(t.closest&&t.closest('button,input,textarea,select,a,[onclick]')))e.preventDefault();lt=n},{passive:false});
+['gesturestart','gesturechange','gestureend'].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault(),{passive:false}));
+document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});
+document.addEventListener('dblclick',e=>e.preventDefault(),{passive:false});
+document.addEventListener('wheel',e=>{if(e.ctrlKey)e.preventDefault()},{passive:false});
+})();</script>
 </body></html>
